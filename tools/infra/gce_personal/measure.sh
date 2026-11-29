@@ -14,6 +14,7 @@
 #   GCE_SEEDS    seed 범위 (기본 101-120). 예비 확인 201-203
 #   GCE_SCENES   장면 (기본 "s11 s12")
 #   GCE_DURATION 녹화 길이 s (기본 360, 계획 3.3)
+#   GCE_EXTRA_SET 모든 줄에 더할 이름=값 (공백 구분). 예: stop_at_order_phase=loading (핵심 요청이 싣기 시작하면 5 s 뒤 끝)
 #   GCE_VMS      VM 수 (기본 1). seed를 VM에 나눠 같은 seed의 켬·끔은 같은 VM에서 돈다
 #   GCE_MACHINE  기계 종류 (기본 n2-standard-8). 본 측정 전체를 같은 종류로
 #   GCE_ZONE     (기본 asia-northeast3-a), GCE_DISK_GB (기본 100), GCE_MAX_HOURS VM 최대 수명 (기본 120)
@@ -34,6 +35,7 @@ PREFIX="${GCE_PREFIX:-remeasure}"
 SEEDS="${GCE_SEEDS:-101-120}"
 SCENES="${GCE_SCENES:-s11 s12}"
 DURATION="${GCE_DURATION:-360}"
+EXTRA_SET="${GCE_EXTRA_SET:-}"
 VMS="${GCE_VMS:-1}"
 MACHINE="${GCE_MACHINE:-n2-standard-8}"
 ZONE="${GCE_ZONE:-asia-northeast3-a}"
@@ -72,7 +74,7 @@ jobs_for() {
     if (( seed % 2 )); then first=off; second=on; else first=on; second=off; fi
     for scene in $SCENES; do
       for mode in $first $second; do
-        echo "demo_$scene $mode $seed $(condition "$scene" "$mode") duration_s=$DURATION"
+        echo "demo_$scene $mode $seed $(condition "$scene" "$mode") duration_s=$DURATION${EXTRA_SET:+ $EXTRA_SET}"
       done
     done
   done
