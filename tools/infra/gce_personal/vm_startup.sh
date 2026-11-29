@@ -22,7 +22,7 @@ log() {
 }
 finish() {
   if [[ "$1" == *실패* || "$1" == *없음* ]]; then
-    { echo "--- 진단"; df -h / /var/lib/docker 2>&1; free -g; docker ps -a 2>&1; docker logs h 2>&1 | tail -20; } >> "$LOG" 2>&1
+    { echo "--- 진단"; df -h / /var/lib/docker 2>&1; free -g; docker ps -a 2>&1; docker logs amrh 2>&1 | tail -20; } >> "$LOG" 2>&1
     if [ "$(md attributes/keep_on_fail 2>/dev/null)" = 1 ]; then
       log "끝: $1. keep_on_fail이라 VM을 남긴다 (최대 수명이 지나면 GCP가 지운다)"
       sleep infinity
@@ -54,19 +54,19 @@ fi
 
 # docker_run.sh의 컨테이너와 같은 설정: --init, shm 1 GB, 전용 네트워크, 레포를 /repo에
 docker network create amr-harness > /dev/null 2>&1 || true
-docker rm -f h > /dev/null 2>&1 || true
-docker run -d --name h --init --shm-size=1g --network amr-harness -e HARNESS_IMAGE=amr-fleet-system:latest \
+docker rm -f amrh > /dev/null 2>&1 || true
+docker run -d --name amrh --init --shm-size=1g --network amr-harness -e HARNESS_IMAGE=amr-fleet-system:latest \
   -e HARNESS_RUNNER_MACHINE="$(md machine-type | awk -F/ '{print $NF}')" \
   -v /repo:/repo -w /repo amr-fleet-system:latest sleep infinity >> "$LOG" 2>&1 || finish "컨테이너 실행 실패"
 df -h / >> "$LOG" 2>&1
 SRC='for s in /opt/teb_ws/install/setup.bash /opt/tracing_ws/install/setup.bash /opt/ros/${ROS_DISTRO:-humble}/setup.bash; do
   if [ -f $s ]; then source $s; break; fi; done'
 log "패키지 빌드 (amr_bringup까지)"
-docker exec h bash -c "$SRC
+docker exec amrh bash -c "$SRC
   git config --global --add safe.directory /repo
   colcon build --base-paths src --build-base /tmp/harness_ws/build --install-base /tmp/harness_ws/install \
     --packages-up-to amr_bringup --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo > /tmp/harness_build.log 2>&1" >> "$LOG" 2>&1 \
-  || { docker exec h tail -30 /tmp/harness_build.log >> "$LOG" 2>&1; finish "패키지 빌드 실패"; }
+  || { docker exec amrh tail -30 /tmp/harness_build.log >> "$LOG" 2>&1; finish "패키지 빌드 실패"; }
 
 OUT=/repo/results_vm
 total=$(grep -cv '^\s*\(#\|$\)' /root/jobs.txt)
@@ -84,7 +84,7 @@ while read -r scenario label seed rest <&3; do
   sets=""
   for kv in $rest; do sets="$sets --set $kv"; done
   log "[$n/$total] $key 시작 ($rest)"
-  docker exec h bash -c "$SRC
+  docker exec amrh bash -c "$SRC
     source /tmp/harness_ws/install/setup.bash
     python3 tools/harness/run.py $scenario -n 1 --seed-base $seed --label $label $sets --out $OUT" \
     < /dev/null > "/root/run_$key.log" 2>&1
