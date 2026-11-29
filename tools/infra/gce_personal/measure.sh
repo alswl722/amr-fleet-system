@@ -14,6 +14,7 @@
 #   GCE_SEEDS    seed 범위 (기본 101-120). 예비 확인 201-203
 #   GCE_SCENES   장면 (기본 "s11 s12")
 #   GCE_DURATION 녹화 길이 s (기본 360, 계획 3.3)
+#   GCE_ONLY     만들 VM 번호만 (예: "0" 또는 "1 2 3"). 줄 나누기는 GCE_VMS 그대로. GCE_KEEP_ON_FAIL=1이면 실패해도 VM을 남긴다(진단)
 #   GCE_EXTRA_SET 모든 줄에 더할 이름=값 (공백 구분). 예: stop_at_order_phase=loading (핵심 요청이 싣기 시작하면 5 s 뒤 끝)
 #   GCE_VMS      VM 수 (기본 1). seed를 VM에 나눠 같은 seed의 켬·끔은 같은 VM에서 돈다
 #   GCE_MACHINE  기계 종류 (기본 n2-standard-8). 본 측정 전체를 같은 종류로
@@ -114,6 +115,8 @@ case "$cmd" in
            --uniform-bucket-level-access
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
     for ((k = 0; k < VMS; k++)); do
+      # GCE_ONLY="0 2": 이 번호 VM만 만든다 (줄 나누기는 GCE_VMS 그대로)
+      if [ -n "${GCE_ONLY:-}" ] && [[ " $GCE_ONLY " != *" $k "* ]]; then continue; fi
       jobs_for "$k" > "$tmp/jobs_$k.txt"
       [ -s "$tmp/jobs_$k.txt" ] || continue
       gcloud compute instances create "$(vm_name "$k")" --project "$PROJECT" --zone "$ZONE" \
@@ -122,7 +125,7 @@ case "$cmd" in
         --image-family debian-12 --image-project debian-cloud \
         --boot-disk-size "${DISK_GB}GB" --boot-disk-type pd-balanced \
         --scopes storage-rw,compute-rw --labels "amr-measure=$LABEL_VALUE" \
-        --metadata "ref=$REF,bucket=$BUCKET,prefix=$PREFIX,repo_url=$REPO_URL" \
+        --metadata "ref=$REF,bucket=$BUCKET,prefix=$PREFIX,repo_url=$REPO_URL,keep_on_fail=${GCE_KEEP_ON_FAIL:-0}" \
         --metadata-from-file "startup-script=$HERE/vm_startup.sh,jobs=$tmp/jobs_$k.txt"
     done ;;
   status)

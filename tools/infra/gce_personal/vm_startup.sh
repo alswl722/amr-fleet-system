@@ -21,12 +21,20 @@ log() {
   gcloud storage cp -q "$LOG" "$DEST/logs/$NAME.log" > /dev/null 2>&1 || true
 }
 finish() {
+  if [[ "$1" == *실패* || "$1" == *없음* ]]; then
+    { echo "--- 진단"; df -h / /var/lib/docker 2>&1; free -g; docker ps -a 2>&1; docker logs h 2>&1 | tail -20; } >> "$LOG" 2>&1
+    if [ "$(md attributes/keep_on_fail 2>/dev/null)" = 1 ]; then
+      log "끝: $1. keep_on_fail이라 VM을 남긴다 (최대 수명이 지나면 GCP가 지운다)"
+      sleep infinity
+    fi
+  fi
   log "끝: $1. VM을 지운다"
   gcloud compute instances delete "$NAME" --zone "$ZONE" --quiet
   poweroff
 }
 
 log "시작 ref=$REF"
+df -h / >> "$LOG" 2>&1
 md attributes/jobs > /root/jobs.txt
 apt-get update -qq && apt-get install -y -qq git > /dev/null
 command -v docker > /dev/null || curl -fsSL https://get.docker.com | sh > /dev/null
@@ -49,15 +57,16 @@ docker network create amr-harness > /dev/null 2>&1 || true
 docker rm -f h > /dev/null 2>&1 || true
 docker run -d --name h --init --shm-size=1g --network amr-harness -e HARNESS_IMAGE=amr-fleet-system:latest \
   -e HARNESS_RUNNER_MACHINE="$(md machine-type | awk -F/ '{print $NF}')" \
-  -v /repo:/repo -w /repo amr-fleet-system:latest sleep infinity > /dev/null
+  -v /repo:/repo -w /repo amr-fleet-system:latest sleep infinity >> "$LOG" 2>&1 || finish "컨테이너 실행 실패"
+df -h / >> "$LOG" 2>&1
 SRC='for s in /opt/teb_ws/install/setup.bash /opt/tracing_ws/install/setup.bash /opt/ros/${ROS_DISTRO:-humble}/setup.bash; do
   if [ -f $s ]; then source $s; break; fi; done'
 log "패키지 빌드 (amr_bringup까지)"
 docker exec h bash -c "$SRC
   git config --global --add safe.directory /repo
   colcon build --base-paths src --build-base /tmp/harness_ws/build --install-base /tmp/harness_ws/install \
-    --packages-up-to amr_bringup --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo > /tmp/harness_build.log 2>&1" \
-  || { docker exec h tail -30 /tmp/harness_build.log | tee -a "$LOG"; finish "패키지 빌드 실패"; }
+    --packages-up-to amr_bringup --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo > /tmp/harness_build.log 2>&1" >> "$LOG" 2>&1 \
+  || { docker exec h tail -30 /tmp/harness_build.log >> "$LOG" 2>&1; finish "패키지 빌드 실패"; }
 
 OUT=/repo/results_vm
 total=$(grep -cv '^\s*\(#\|$\)' /root/jobs.txt)
